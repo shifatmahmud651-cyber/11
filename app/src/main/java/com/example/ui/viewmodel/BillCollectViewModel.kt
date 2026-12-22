@@ -40,7 +40,8 @@ data class DashboardMetrics(
     val totalDueAmount: Long = 0L,
     val todayDueCount: Int = 0,
     val overdueCount: Int = 0,
-    val todayDueOrOverdueCount: Int = 0
+    val todayDueOrOverdueCount: Int = 0,
+    val pendingOfficeDepositCount: Int = 0
 )
 
 data class BillCollectUiState(
@@ -117,6 +118,7 @@ class BillCollectViewModel(
         val overdueCustomers = customers.filter { it.nextDueDateMillis < todayStart }
         val dueOrOverdue = customers.filter { it.nextDueDateMillis <= todayEnd }
         val totalDueAmount = dueOrOverdue.sumOf { it.monthlyBill }
+        val pendingDepositCount = payments.count { !it.isDepositedToOffice || it.depositedAmount < it.amount }
 
         BillCollectUiState(
             customers = customers,
@@ -138,7 +140,8 @@ class BillCollectViewModel(
                 totalDueAmount = totalDueAmount,
                 todayDueCount = todayDueCustomers.size,
                 overdueCount = overdueCustomers.size,
-                todayDueOrOverdueCount = dueOrOverdue.size
+                todayDueOrOverdueCount = dueOrOverdue.size,
+                pendingOfficeDepositCount = pendingDepositCount
             ),
             isLoaded = true
         )
@@ -292,6 +295,8 @@ class BillCollectViewModel(
         previousPaid: Boolean,
         nextDueDateMillis: Long,
         collectImmediately: Boolean,
+        collectedAtMillis: Long = System.currentTimeMillis(),
+        depositedToOffice: Boolean = false,
         onResult: (Boolean, String?) -> Unit
     ) {
         viewModelScope.launch {
@@ -304,6 +309,8 @@ class BillCollectViewModel(
                 previousPaid = previousPaid,
                 nextDueDateMillis = nextDueDateMillis,
                 collectImmediately = collectImmediately,
+                collectedAtMillis = collectedAtMillis,
+                depositedToOffice = depositedToOffice,
                 prefs = prefs
             )
             result.fold(
@@ -313,6 +320,40 @@ class BillCollectViewModel(
                 },
                 onFailure = { err ->
                     onResult(false, err.message ?: "তথ্য সংরক্ষণ করা যায়নি।")
+                }
+            )
+        }
+    }
+
+    fun recordBillForExistingCustomer(
+        customerId: Long,
+        name: String,
+        address: String,
+        monthlyBill: Long,
+        collectedAtMillis: Long,
+        depositedToOffice: Boolean,
+        onResult: (Boolean, String?) -> Unit
+    ) {
+        viewModelScope.launch {
+            val prefs = preferencesRepository.getPreferencesOnce()
+            val result = repository.recordBillForExistingCustomer(
+                customerId = customerId,
+                name = name,
+                address = address,
+                monthlyBill = monthlyBill,
+                collectedAtMillis = collectedAtMillis,
+                depositedToOffice = depositedToOffice,
+                prefs = prefs
+            )
+            result.fold(
+                onSuccess = { pay ->
+                    emitMessage(
+                        "${pay.customerCode} বিল আদায় সফল (${DateMoneyUtils.formatBdt(pay.amount)})। পরবর্তী: ${DateMoneyUtils.formatBanglaDate(pay.nextDueDateMillis)}"
+                    )
+                    onResult(true, null)
+                },
+                onFailure = { err ->
+                    onResult(false, err.message ?: "বিল আদায় সংরক্ষণ করা যায়নি।")
                 }
             )
         }
@@ -403,6 +444,21 @@ class BillCollectViewModel(
                     emitMessage(
                         if (deposited) "অফিসে জমা (${DateMoneyUtils.formatBdt(amount)}) সংরক্ষণ হয়েছে।"
                         else "অফিস জমার চেকমার্ক সরানো হয়েছে।"
+                    )
+                },
+                onFailure = { err -> emitMessage(err.message ?: "আপডেট করা যায়নি।") }
+            )
+        }
+    }
+
+    fun markAllPendingDeposited(depositDateMillis: Long = System.currentTimeMillis()) {
+        viewModelScope.launch {
+            val result = repository.markAllPendingDeposited(depositDateMillis)
+            result.fold(
+                onSuccess = { count ->
+                    emitMessage(
+                        if (count > 0) "$count টি বিল একসাথে অফিসে জমা ✓ করা হয়েছে।"
+                        else "জমা দেওয়ার মতো কোনো বাকি বিল নেই।"
                     )
                 },
                 onFailure = { err -> emitMessage(err.message ?: "আপডেট করা যায়নি।") }

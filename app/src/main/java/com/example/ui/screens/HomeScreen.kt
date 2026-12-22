@@ -77,6 +77,7 @@ fun HomeScreen(
     onAddNewBill: () -> Unit,
     onOpenTodayDue: () -> Unit,
     onOpenCustomers: () -> Unit,
+    onOpenOfficeDeposit: () -> Unit,
     onOpenAccountsTab: (Int) -> Unit,
     onOpenReports: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -410,7 +411,7 @@ fun HomeScreen(
                     iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     iconTint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f),
-                    onClick = { onOpenAccountsTab(2) },
+                    onClick = { onOpenAccountsTab(1) },
                     testTag = "card_today_collected"
                 )
             }
@@ -430,18 +431,18 @@ fun HomeScreen(
                     iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                     iconTint = MaterialTheme.colorScheme.secondary,
                     modifier = Modifier.weight(1f),
-                    onClick = { onOpenAccountsTab(2) },
+                    onClick = { onOpenAccountsTab(1) },
                     testTag = "card_cash_in_hand"
                 )
                 MetricCard(
                     title = "অফিসে জমা দেওয়া মোট টাকা",
                     value = DateMoneyUtils.formatBdt(metrics.totalDepositedToOffice),
-                    subtitle = "জমা সম্পন্ন",
+                    subtitle = "টিক মার্ক দিন",
                     icon = Icons.Outlined.AccountBalance,
                     iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                     iconTint = MaterialTheme.colorScheme.secondary,
                     modifier = Modifier.weight(1f),
-                    onClick = { onOpenAccountsTab(0) },
+                    onClick = onOpenOfficeDeposit,
                     testTag = "card_office_deposited"
                 )
             }
@@ -456,12 +457,12 @@ fun HomeScreen(
                 MetricCard(
                     title = "অফিসে জমা দেওয়ার বাকি টাকা",
                     value = DateMoneyUtils.formatBdt(metrics.remainingToDeposit),
-                    subtitle = "অপেক্ষমান জমা",
+                    subtitle = "${metrics.pendingOfficeDepositCount} টি বাকি",
                     icon = Icons.Outlined.PendingActions,
                     iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
                     iconTint = MaterialTheme.colorScheme.tertiary,
                     modifier = Modifier.weight(1f),
-                    onClick = { onOpenAccountsTab(0) },
+                    onClick = onOpenOfficeDeposit,
                     testTag = "card_remaining_deposit"
                 )
                 MetricCard(
@@ -472,7 +473,7 @@ fun HomeScreen(
                     iconContainerColor = MaterialTheme.colorScheme.errorContainer,
                     iconTint = MaterialTheme.colorScheme.error,
                     modifier = Modifier.weight(1f),
-                    onClick = { onOpenAccountsTab(1) },
+                    onClick = { onOpenAccountsTab(0) },
                     testTag = "card_today_expenses"
                 )
             }

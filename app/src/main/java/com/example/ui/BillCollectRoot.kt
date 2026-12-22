@@ -16,16 +16,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
-import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
-import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -58,7 +60,7 @@ import com.example.ui.screens.CustomerHistoryScreen
 import com.example.ui.screens.CustomersScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LockScreen
-import com.example.ui.screens.ReportsScreen
+import com.example.ui.screens.OfficeDepositScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.TodayDueScreen
 import com.example.ui.viewmodel.BillCollectViewModel
@@ -71,8 +73,8 @@ private enum class MainTab(
 ) {
     HOME("হোম", Icons.Rounded.Home, Icons.Outlined.Home, "nav_home"),
     CUSTOMERS("গ্রাহক", Icons.Rounded.Group, Icons.Outlined.Group, "nav_customers"),
+    OFFICE("অফিস", Icons.Rounded.AccountBalance, Icons.Outlined.AccountBalance, "nav_office"),
     ACCOUNTS("হিসাব", Icons.Rounded.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet, "nav_accounts"),
-    REPORTS("রিপোর্ট", Icons.Rounded.BarChart, Icons.Outlined.BarChart, "nav_reports"),
     SETTINGS("সেটিংস", Icons.Rounded.Settings, Icons.Outlined.Settings, "nav_settings")
 }
 
@@ -145,8 +147,31 @@ fun BillCollectRoot(viewModel: BillCollectViewModel) {
                 AddEditCustomerScreen(
                     existingCustomer = activeOverlay.customer,
                     allCustomers = uiState.customers,
-                    onSaveNew = { codeSuffix, name, address, bill, prevPaid, due, collectNow, onDone ->
-                        viewModel.addCustomer(codeSuffix, name, address, bill, prevPaid, due, collectNow, onDone)
+                    allPayments = uiState.payments,
+                    onSaveNew = { codeSuffix, name, address, bill, prevPaid, due, collectNow, collectAt, deposited, onDone ->
+                        viewModel.addCustomer(
+                            codeSuffix = codeSuffix,
+                            name = name,
+                            address = address,
+                            monthlyBill = bill,
+                            previousPaid = prevPaid,
+                            nextDueDateMillis = due,
+                            collectImmediately = collectNow,
+                            collectedAtMillis = collectAt,
+                            depositedToOffice = deposited,
+                            onResult = onDone
+                        )
+                    },
+                    onCollectExistingBill = { customerId, name, address, bill, collectAt, deposited, onDone ->
+                        viewModel.recordBillForExistingCustomer(
+                            customerId = customerId,
+                            name = name,
+                            address = address,
+                            monthlyBill = bill,
+                            collectedAtMillis = collectAt,
+                            depositedToOffice = deposited,
+                            onResult = onDone
+                        )
                     },
                     onSaveEdit = { id, name, address, bill, prevPaid, due, onDone ->
                         viewModel.updateCustomer(id, name, address, bill, prevPaid, due, onDone)
@@ -192,6 +217,8 @@ fun BillCollectRoot(viewModel: BillCollectViewModel) {
         OverlayScreen.None -> Unit
     }
 
+    val pendingOfficeCount = uiState.metrics.pendingOfficeDepositCount
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isExpanded = maxWidth >= 840.dp
 
@@ -211,10 +238,7 @@ fun BillCollectRoot(viewModel: BillCollectViewModel) {
                             selected = selected,
                             onClick = { currentTab = tab },
                             icon = {
-                                Icon(
-                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                    contentDescription = tab.label
-                                )
+                                NavTabIcon(tab = tab, selected = selected, pendingOfficeCount = pendingOfficeCount)
                             },
                             label = { Text(tab.label) },
                             modifier = Modifier.testTag(tab.testTag)
@@ -267,10 +291,7 @@ fun BillCollectRoot(viewModel: BillCollectViewModel) {
                                     selected = selected,
                                     onClick = { currentTab = tab },
                                     icon = {
-                                        Icon(
-                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = tab.label
-                                        )
+                                        NavTabIcon(tab = tab, selected = selected, pendingOfficeCount = pendingOfficeCount)
                                     },
                                     label = { Text(tab.label, maxLines = 1) },
                                     modifier = Modifier.testTag(tab.testTag)
@@ -309,6 +330,31 @@ fun BillCollectRoot(viewModel: BillCollectViewModel) {
 }
 
 @Composable
+private fun NavTabIcon(
+    tab: MainTab,
+    selected: Boolean,
+    pendingOfficeCount: Int
+) {
+    val icon = if (selected) tab.selectedIcon else tab.unselectedIcon
+    if (tab == MainTab.OFFICE && pendingOfficeCount > 0) {
+        BadgedBox(
+            badge = {
+                Badge(
+                    containerColor = MaterialTheme.colorScheme.tertiary,
+                    contentColor = MaterialTheme.colorScheme.onTertiary
+                ) {
+                    Text(if (pendingOfficeCount > 99) "99+" else "$pendingOfficeCount")
+                }
+            }
+        ) {
+            Icon(imageVector = icon, contentDescription = tab.label)
+        }
+    } else {
+        Icon(imageVector = icon, contentDescription = tab.label)
+    }
+}
+
+@Composable
 private fun MainTabContent(
     currentTab: MainTab,
     uiState: com.example.ui.viewmodel.BillCollectUiState,
@@ -330,11 +376,15 @@ private fun MainTabContent(
             onAddNewBill = { onOpenOverlay(OverlayScreen.AddEditCustomer(null)) },
             onOpenTodayDue = { onOpenOverlay(OverlayScreen.TodayDue) },
             onOpenCustomers = { onSelectTab(MainTab.CUSTOMERS) },
+            onOpenOfficeDeposit = { onSelectTab(MainTab.OFFICE) },
             onOpenAccountsTab = { idx ->
                 onAccountsTabChange(idx)
                 onSelectTab(MainTab.ACCOUNTS)
             },
-            onOpenReports = { onSelectTab(MainTab.REPORTS) },
+            onOpenReports = {
+                onAccountsTabChange(2)
+                onSelectTab(MainTab.ACCOUNTS)
+            },
             onOpenSettings = { onSelectTab(MainTab.SETTINGS) },
             onLockClick = viewModel::lockNow,
             onCollectBill = { customer -> viewModel.collectBill(customer) },
@@ -355,16 +405,19 @@ private fun MainTabContent(
             onCollectBill = { customer -> viewModel.collectBill(customer) }
         )
 
+        MainTab.OFFICE -> OfficeDepositScreen(
+            uiState = uiState,
+            onUpdateDeposit = viewModel::updateOfficeDeposit,
+            onMarkAllPendingDeposited = { viewModel.markAllPendingDeposited() }
+        )
+
         MainTab.ACCOUNTS -> AccountsScreen(
             uiState = uiState,
             selectedTab = accountsTabIndex,
             onSelectTab = onAccountsTabChange,
-            onUpdateDeposit = viewModel::updateOfficeDeposit,
             onSaveExpense = viewModel::saveExpense,
             onDeleteExpense = viewModel::deleteExpense
         )
-
-        MainTab.REPORTS -> ReportsScreen(uiState = uiState)
 
         MainTab.SETTINGS -> SettingsScreen(
             uiState = uiState,

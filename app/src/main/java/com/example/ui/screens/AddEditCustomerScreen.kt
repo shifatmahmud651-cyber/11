@@ -1,9 +1,10 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -22,12 +23,17 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -46,9 +52,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +69,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.local.AppConstants
+import com.example.data.local.BillPaymentEntity
 import com.example.data.local.CustomerEntity
 import com.example.ui.components.rememberDatePickerLauncher
 import com.example.util.DateMoneyUtils
@@ -70,6 +79,7 @@ import com.example.util.DateMoneyUtils
 fun AddEditCustomerScreen(
     existingCustomer: CustomerEntity?,
     allCustomers: List<CustomerEntity>,
+    allPayments: List<BillPaymentEntity>,
     onSaveNew: (
         codeSuffix: String,
         name: String,
@@ -78,6 +88,17 @@ fun AddEditCustomerScreen(
         previousPaid: Boolean,
         nextDueDateMillis: Long,
         collectImmediately: Boolean,
+        collectedAtMillis: Long,
+        depositedToOffice: Boolean,
+        onDone: (Boolean, String?) -> Unit
+    ) -> Unit,
+    onCollectExistingBill: (
+        customerId: Long,
+        name: String,
+        address: String,
+        monthlyBill: Long,
+        collectedAtMillis: Long,
+        depositedToOffice: Boolean,
         onDone: (Boolean, String?) -> Unit
     ) -> Unit,
     onSaveEdit: (
@@ -120,23 +141,127 @@ fun AddEditCustomerScreen(
 
     var previousPaid by remember(existingCustomer) { mutableStateOf(existingCustomer?.previousPaid ?: false) }
     var collectImmediately by remember(existingCustomer) { mutableStateOf(!isEdit) }
+    var collectedAtMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var nextDueDateMillis by remember(existingCustomer) {
         mutableLongStateOf(
             existingCustomer?.nextDueDateMillis ?: DateMoneyUtils.startOfDayMillis()
         )
     }
+    var lastAutoFilledKey by remember { mutableStateOf<String?>(null) }
+    var showDuplicateMonthDialog by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var isSaving by remember { mutableStateOf(false) }
 
+    fun compactCodeKey(raw: String): String {
+        return raw.trim()
+            .replace(Regex("(?i)^di\\s*"), "")
+            .replace(Regex("\\s+"), "")
+            .lowercase()
+    }
+
     val normalizedPreviewCode = remember(codeSuffix) { DateMoneyUtils.normalizeCustomerCode(codeSuffix) }
-    val isDuplicateCode = remember(normalizedPreviewCode, allCustomers, isEdit) {
-        !isEdit && normalizedPreviewCode.isNotBlank() && allCustomers.any {
-            it.customerCode.equals(normalizedPreviewCode, ignoreCase = true)
+    val typedKey = remember(codeSuffix) { compactCodeKey(codeSuffix) }
+
+    // Match existing customer for instant auto-fill (case & space insensitive: 101 / DI101 / DI 101)
+    val matchedCustomer = remember(typedKey, allCustomers, isEdit) {
+        if (isEdit || typedKey.isBlank()) null
+        else allCustomers.find { compactCodeKey(it.customerCode) == typedKey }
+    }
+
+    // Fallback to latest bill record if customer exists only in past payment records
+    val matchedFromPayment = remember(typedKey, matchedCustomer, allPayments, isEdit) {
+        if (isEdit || matchedCustomer != null || typedKey.isBlank()) null
+        else allPayments.firstOrNull { compactCodeKey(it.customerCode) == typedKey }
+    }
+
+    fun applyAutoFill(rawSuffix: String) {
+        val key = compactCodeKey(rawSuffix)
+        val foundCustomer = if (key.isBlank()) null else allCustomers.find { compactCodeKey(it.customerCode) == key }
+        val foundPayment = if (foundCustomer != null || key.isBlank()) null else allPayments.firstOrNull { compactCodeKey(it.customerCode) == key }
+
+        when {
+            foundCustomer != null -> {
+                name = foundCustomer.name
+                address = foundCustomer.address
+                if (foundCustomer.monthlyBill in AppConstants.PRESET_BILLS) {
+                    isCustomAmount = false
+                    selectedPresetBill = foundCustomer.monthlyBill
+                    customAmountText = ""
+                } else {
+                    isCustomAmount = true
+                    customAmountText = foundCustomer.monthlyBill.toString()
+                }
+                previousPaid = true
+                collectImmediately = true
+                lastAutoFilledKey = key
+            }
+            foundPayment != null -> {
+                name = foundPayment.customerName
+                address = foundPayment.address
+                if (foundPayment.amount in AppConstants.PRESET_BILLS) {
+                    isCustomAmount = false
+                    selectedPresetBill = foundPayment.amount
+                    customAmountText = ""
+                } else {
+                    isCustomAmount = true
+                    customAmountText = foundPayment.amount.toString()
+                }
+                previousPaid = true
+                collectImmediately = true
+                lastAutoFilledKey = key
+            }
+            lastAutoFilledKey != null -> {
+                // User changed ID away from a matched record -> reset auto-filled fields cleanly
+                name = ""
+                address = AppConstants.ADDRESS_LIST.first()
+                isCustomAmount = false
+                selectedPresetBill = 500L
+                customAmountText = ""
+                previousPaid = false
+                lastAutoFilledKey = null
+            }
         }
     }
 
-    val openDatePicker = rememberDatePickerLauncher { picked ->
+    // Keep state in sync if data loads while screen is open
+    LaunchedEffect(matchedCustomer?.id, matchedFromPayment?.id) {
+        if (!isEdit && (matchedCustomer != null || matchedFromPayment != null) && lastAutoFilledKey != typedKey) {
+            applyAutoFill(codeSuffix)
+        }
+    }
+
+    // Check if the matched customer already has a bill recorded in the selected month
+    val selectedMonthKey = remember(collectedAtMillis) { DateMoneyUtils.monthKey(collectedAtMillis) }
+    val existingPaymentThisMonth = remember(matchedCustomer?.customerCode, selectedMonthKey, allPayments) {
+        if (matchedCustomer == null) null
+        else allPayments.find {
+            it.customerCode.equals(matchedCustomer.customerCode, ignoreCase = true) &&
+                it.billingMonthKey == selectedMonthKey
+        }
+    }
+
+    // Quick suggestion chips from existing customers so collector can tap in 1 click
+    val suggestedCustomers = remember(codeSuffix, allCustomers, isEdit) {
+        if (isEdit) emptyList()
+        else {
+            val q = codeSuffix.trim().lowercase()
+            val list = if (q.isEmpty()) {
+                allCustomers.sortedByDescending { it.updatedAtMillis }
+            } else {
+                allCustomers.filter {
+                    DateMoneyUtils.extractCodeSuffix(it.customerCode).lowercase().contains(q) ||
+                        it.name.lowercase().contains(q)
+                }
+            }
+            list.take(6)
+        }
+    }
+
+    val openDueDatePicker = rememberDatePickerLauncher { picked ->
         nextDueDateMillis = DateMoneyUtils.startOfDayMillis(picked)
+    }
+    val openCollectDatePicker = rememberDatePickerLauncher { picked ->
+        collectedAtMillis = picked
     }
 
     Scaffold(
@@ -144,7 +269,11 @@ fun AddEditCustomerScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = if (isEdit) "গ্রাহকের তথ্য সম্পাদনা" else "নতুন বিল / গ্রাহক যোগ করুন",
+                        text = when {
+                            isEdit -> "গ্রাহকের তথ্য সম্পাদনা"
+                            matchedCustomer != null -> "মাসিক বিল সংগ্রহ (${matchedCustomer.customerCode})"
+                            else -> "নতুন বিল / গ্রাহক যোগ করুন"
+                        },
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                     )
                 },
@@ -197,7 +326,7 @@ fun AddEditCustomerScreen(
                 }
             }
 
-            // 1. Customer ID with automatic DI prefix
+            // 1. Customer ID with automatic DI prefix & instant auto-fill suggestions
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -213,7 +342,9 @@ fun AddEditCustomerScreen(
                         value = codeSuffix,
                         onValueChange = { input ->
                             if (!isEdit) {
-                                codeSuffix = input.removePrefix("DI").removePrefix("di").trimStart()
+                                val cleaned = input.replace(Regex("(?i)^di\\s*"), "").trimStart()
+                                codeSuffix = cleaned
+                                applyAutoFill(cleaned)
                                 errorMessage = null
                             }
                         },
@@ -228,24 +359,131 @@ fun AddEditCustomerScreen(
                         placeholder = { Text("101") },
                         supportingText = {
                             when {
-                                isDuplicateCode -> Text(
-                                    "$normalizedPreviewCode আইডি দিয়ে ইতিমধ্যে একজন গ্রাহক আছে!",
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                                normalizedPreviewCode.isNotBlank() -> Text(
-                                    "সংরক্ষিত আইডি হবে: $normalizedPreviewCode",
+                                matchedCustomer != null || matchedFromPayment != null -> Text(
+                                    "আগের গ্রাহক পাওয়া গেছে! নাম, ঠিকানা ও বিল অটো-ফিল হয়েছে।",
                                     color = MaterialTheme.colorScheme.primary
                                 )
-                                else -> Text("উদাহরণ: 101 লিখলে DI 101 হিসেবে সংরক্ষিত হবে")
+                                normalizedPreviewCode.isNotBlank() -> Text(
+                                    "নতুন গ্রাহক আইডি হবে: $normalizedPreviewCode",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                else -> Text("পুরোনো আইডি (যেমন: 101) লিখলে নাম, ঠিকানা ও বিল অটোমেটিক চলে আসবে")
                             }
                         },
-                        isError = isDuplicateCode,
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("customer_code_input"),
                         shape = RoundedCornerShape(14.dp)
                     )
+
+                    if (!isEdit && suggestedCustomers.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "আগের গ্রাহক দ্রুত নির্বাচন:",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            suggestedCustomers.forEach { c ->
+                                AssistChip(
+                                    onClick = {
+                                        val suffix = DateMoneyUtils.extractCodeSuffix(c.customerCode)
+                                        codeSuffix = suffix
+                                        applyAutoFill(suffix)
+                                        errorMessage = null
+                                    },
+                                    label = { Text("${c.customerCode} • ${c.name}", maxLines = 1) },
+                                    modifier = Modifier.testTag("suggest_customer_${c.id}")
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Auto-filled Info Banner
+            AnimatedVisibility(visible = matchedCustomer != null) {
+                matchedCustomer?.let { c ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = "আগের বিল থেকে তথ্য অটোমেটিক চলে এসেছে (${c.customerCode})",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                val lastPaidText = c.lastCollectedDateMillis?.let {
+                                    "সর্বশেষ বিল: ${DateMoneyUtils.formatBanglaDate(it)}"
+                                } ?: "সর্বশেষ বিল: এখনো আদায় হয়নি"
+                                Text(
+                                    text = "${c.name} • ${c.address} • ${DateMoneyUtils.formatBdt(c.monthlyBill)}\n$lastPaidText",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Prominent Warning Banner when adding a SECOND bill in the SAME MONTH!
+            AnimatedVisibility(visible = existingPaymentThisMonth != null) {
+                existingPaymentThisMonth?.let { dup ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.error),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("duplicate_month_warning_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.WarningAmber,
+                                contentDescription = "সতর্কতা",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = "সতর্কতা: একই মাসে দুইবার বিল!",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                                Text(
+                                    text = "${dup.customerCode} গ্রাহকের ${DateMoneyUtils.formatBanglaDate(dup.collectedAtMillis)} তারিখে ইতিমধ্যে ${DateMoneyUtils.formatBdt(dup.amount)} বিল যোগ করা হয়েছে। অন্য মাসের বিল হলে নিচে তারিখ পরিবর্তন করুন।",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -397,7 +635,7 @@ fun AddEditCustomerScreen(
                 }
             }
 
-            // 5. Previous Payment & Billing Date
+            // 5. Billing Date, Office Deposit Tick & Previous Payment
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -407,43 +645,43 @@ fun AddEditCustomerScreen(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = "৫. পূর্ববর্তী পেমেন্ট (আগে বিল পরিশোধ হয়েছে কি না?)",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
+                    if (!isEdit && matchedCustomer == null) {
+                        Text(
+                            text = "৫. পূর্ববর্তী পেমেন্ট (আগে বিল পরিশোধ হয়েছে কি না?)",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                        )
                         Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable { previousPaid = true },
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Checkbox(
-                                checked = previousPaid,
-                                onCheckedChange = { previousPaid = it },
-                                modifier = Modifier.testTag("prev_paid_yes")
-                            )
-                            Text("হ্যাঁ (পরিশোধিত)")
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { previousPaid = true },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = previousPaid,
+                                    onCheckedChange = { previousPaid = it },
+                                    modifier = Modifier.testTag("prev_paid_yes")
+                                )
+                                Text("হ্যাঁ (পরিশোধিত)")
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { previousPaid = false },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = !previousPaid,
+                                    onCheckedChange = { previousPaid = !it },
+                                    modifier = Modifier.testTag("prev_paid_no")
+                                )
+                                Text("না (বকেয়া)")
+                            }
                         }
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable { previousPaid = false },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(
-                                checked = !previousPaid,
-                                onCheckedChange = { previousPaid = !it },
-                                modifier = Modifier.testTag("prev_paid_no")
-                            )
-                            Text("না (বকেয়া)")
-                        }
-                    }
 
-                    if (!isEdit) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -461,7 +699,7 @@ fun AddEditCustomerScreen(
                                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
                                 )
                                 Text(
-                                    text = "পরবর্তী রিমাইন্ডার: ${DateMoneyUtils.formatBanglaDate(DateMoneyUtils.computeNextDueDateMillis(System.currentTimeMillis()))}",
+                                    text = "পরবর্তী রিমাইন্ডার: ${DateMoneyUtils.formatBanglaDate(DateMoneyUtils.computeNextDueDateMillis(collectedAtMillis))}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary
                                 )
@@ -469,9 +707,88 @@ fun AddEditCustomerScreen(
                         }
                     }
 
-                    if (isEdit || !collectImmediately) {
+                    if (!isEdit && (matchedCustomer != null || collectImmediately)) {
                         OutlinedCard(
-                            onClick = { openDatePicker(nextDueDateMillis) },
+                            onClick = { openCollectDatePicker(collectedAtMillis) },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("pick_collect_date_button")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.CalendarToday,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column {
+                                        Text(
+                                            text = "বিল আদায়ের তারিখ (পরবর্তী রিমাইন্ডার অটো সেট হবে)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = DateMoneyUtils.formatBanglaDate(collectedAtMillis),
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                                        )
+                                        Text(
+                                            text = "পরবর্তী: ${DateMoneyUtils.formatBanglaDate(DateMoneyUtils.computeNextDueDateMillis(collectedAtMillis))}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "পরিবর্তন",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+
+                    if (isEdit) {
+                        Text(
+                            text = "৫. পূর্ববর্তী পেমেন্ট ও পরবর্তী তারিখ",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { previousPaid = true },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(checked = previousPaid, onCheckedChange = { previousPaid = it })
+                                Text("হ্যাঁ (পরিশোধিত)")
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { previousPaid = false },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(checked = !previousPaid, onCheckedChange = { previousPaid = !it })
+                                Text("না (বকেয়া)")
+                            }
+                        }
+                    }
+
+                    if (isEdit || (!collectImmediately && matchedCustomer == null)) {
+                        OutlinedCard(
+                            onClick = { openDueDatePicker(nextDueDateMillis) },
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -537,10 +854,6 @@ fun AddEditCustomerScreen(
                         errorMessage = "গ্রাহক আইডি (DI এর পরের অংশ) লিখুন।"
                         return@Button
                     }
-                    if (isDuplicateCode) {
-                        errorMessage = "$normalizedPreviewCode আইডি দিয়ে ইতিমধ্যে একজন গ্রাহক আছে!"
-                        return@Button
-                    }
                     if (name.trim().isEmpty()) {
                         errorMessage = "গ্রাহকের নাম লিখুন।"
                         return@Button
@@ -549,31 +862,56 @@ fun AddEditCustomerScreen(
                         errorMessage = "সঠিক বিলের পরিমাণ লিখুন।"
                         return@Button
                     }
+
+                    // Warn if adding a SECOND bill in the same month!
+                    if (!isEdit && matchedCustomer != null && existingPaymentThisMonth != null) {
+                        showDuplicateMonthDialog = true
+                        return@Button
+                    }
+
                     isSaving = true
-                    if (isEdit && existingCustomer != null) {
-                        onSaveEdit(
-                            existingCustomer.id,
-                            name,
-                            address,
-                            amount,
-                            previousPaid,
-                            nextDueDateMillis
-                        ) { ok, err ->
-                            isSaving = false
-                            if (ok) onBack() else errorMessage = err
+                    when {
+                        isEdit && existingCustomer != null -> {
+                            onSaveEdit(
+                                existingCustomer.id,
+                                name,
+                                address,
+                                amount,
+                                previousPaid,
+                                nextDueDateMillis
+                            ) { ok, err ->
+                                isSaving = false
+                                if (ok) onBack() else errorMessage = err
+                            }
                         }
-                    } else {
-                        onSaveNew(
-                            codeSuffix,
-                            name,
-                            address,
-                            amount,
-                            previousPaid,
-                            nextDueDateMillis,
-                            collectImmediately
-                        ) { ok, err ->
-                            isSaving = false
-                            if (ok) onBack() else errorMessage = err
+                        matchedCustomer != null -> {
+                            onCollectExistingBill(
+                                matchedCustomer.id,
+                                name,
+                                address,
+                                amount,
+                                collectedAtMillis,
+                                false
+                            ) { ok, err ->
+                                isSaving = false
+                                if (ok) onBack() else errorMessage = err
+                            }
+                        }
+                        else -> {
+                            onSaveNew(
+                                codeSuffix,
+                                name,
+                                address,
+                                amount,
+                                previousPaid,
+                                nextDueDateMillis,
+                                collectImmediately,
+                                collectedAtMillis,
+                                false
+                            ) { ok, err ->
+                                isSaving = false
+                                if (ok) onBack() else errorMessage = err
+                            }
                         }
                     }
                 },
@@ -582,17 +920,62 @@ fun AddEditCustomerScreen(
                     .fillMaxWidth()
                     .height(54.dp)
                     .testTag("save_customer_button"),
-                shape = RoundedCornerShape(16.dp)
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (!isEdit && existingPaymentThisMonth != null) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.primary
+                )
             ) {
                 Icon(Icons.Rounded.Save, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = if (isEdit) "পরিবর্তন সংরক্ষণ করুন" else "Save করুন",
+                    text = when {
+                        isEdit -> "পরিবর্তন সংরক্ষণ করুন"
+                        matchedCustomer != null && existingPaymentThisMonth != null -> "এই মাসে ইতিমধ্যে বিল যোগ হয়েছে!"
+                        matchedCustomer != null -> "মাসিক বিল আদায় করুন"
+                        else -> "Save করুন"
+                    },
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                 )
             }
 
             Spacer(modifier = Modifier.height(16.dp))
         }
+    }
+
+    if (showDuplicateMonthDialog && existingPaymentThisMonth != null) {
+        val dup = existingPaymentThisMonth
+        AlertDialog(
+            onDismissRequest = { showDuplicateMonthDialog = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Outlined.WarningAmber,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(32.dp)
+                )
+            },
+            title = { Text("সতর্কতা: একই মাসে দুইবার বিল!") },
+            text = {
+                Text(
+                    "${dup.customerCode} (${dup.customerName}) গ্রাহকের এই মাসে ইতিমধ্যে ${DateMoneyUtils.formatBanglaDate(dup.collectedAtMillis)} তারিখে ${DateMoneyUtils.formatBdt(dup.amount)} বিল যোগ করা হয়েছে।\n\nএকই মাসে দুইবার বিল যোগ করা বন্ধ রাখা হয়েছে। যদি অন্য মাসের বিল যোগ করতে চান, তাহলে বিল আদায়ের তারিখ পরিবর্তন করুন।"
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDuplicateMonthDialog = false
+                        openCollectDatePicker(collectedAtMillis)
+                    }
+                ) {
+                    Text("তারিখ পরিবর্তন করুন")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDuplicateMonthDialog = false }) {
+                    Text("ঠিক আছে")
+                }
+            }
+        )
     }
 }

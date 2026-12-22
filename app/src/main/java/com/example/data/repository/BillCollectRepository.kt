@@ -39,6 +39,8 @@ class BillCollectRepository(
         previousPaid: Boolean,
         nextDueDateMillis: Long,
         collectImmediately: Boolean,
+        collectedAtMillis: Long = System.currentTimeMillis(),
+        depositedToOffice: Boolean = false,
         prefs: AppPreferences
     ): Result<CustomerEntity> = runCatching {
         val normalizedCode = DateMoneyUtils.normalizeCustomerCode(codeSuffix)
@@ -51,8 +53,9 @@ class BillCollectRepository(
         require(existing == null) { "$normalizedCode আইডি দিয়ে ইতিমধ্যে একজন গ্রাহক আছে!" }
 
         val now = System.currentTimeMillis()
+        val effectiveCollectTime = collectedAtMillis
         val effectiveNextDue = if (collectImmediately) {
-            DateMoneyUtils.computeNextDueDateMillis(now)
+            DateMoneyUtils.computeNextDueDateMillis(effectiveCollectTime)
         } else {
             DateMoneyUtils.startOfDayMillis(nextDueDateMillis)
         }
@@ -65,7 +68,7 @@ class BillCollectRepository(
                 monthlyBill = monthlyBill,
                 previousPaid = previousPaid || collectImmediately,
                 nextDueDateMillis = effectiveNextDue,
-                lastCollectedDateMillis = if (collectImmediately) now else null,
+                lastCollectedDateMillis = if (collectImmediately) effectiveCollectTime else null,
                 createdAtMillis = now,
                 updatedAtMillis = now
             )
@@ -95,10 +98,14 @@ class BillCollectRepository(
                         customerName = savedCustomer.name,
                         address = savedCustomer.address,
                         amount = monthlyBill,
-                        collectedAtMillis = now,
-                        collectedDateKey = DateMoneyUtils.dateKey(now),
-                        billingMonthKey = DateMoneyUtils.monthKey(now),
+                        collectedAtMillis = effectiveCollectTime,
+                        collectedDateKey = DateMoneyUtils.dateKey(effectiveCollectTime),
+                        billingMonthKey = DateMoneyUtils.monthKey(effectiveCollectTime),
                         nextDueDateMillis = effectiveNextDue,
+                        isDepositedToOffice = depositedToOffice,
+                        depositedAmount = if (depositedToOffice) monthlyBill else 0L,
+                        depositedDateMillis = if (depositedToOffice) effectiveCollectTime else null,
+                        depositedDateKey = if (depositedToOffice) DateMoneyUtils.dateKey(effectiveCollectTime) else null,
                         note = "নতুন গ্রাহক যুক্ত করার সময় বিল আদায়"
                     )
                 )
@@ -109,6 +116,98 @@ class BillCollectRepository(
         BillReminderScheduler.scheduleForCustomer(context, created, prefs)
         BillReminderScheduler.scheduleDailyOverdueCheck(context, prefs)
         created
+    }
+
+    suspend fun recordBillForExistingCustomer(
+        customerId: Long,
+        name: String,
+        address: String,
+        monthlyBill: Long,
+        collectedAtMillis: Long = System.currentTimeMillis(),
+        depositedToOffice: Boolean = false,
+        note: String = "",
+        prefs: AppPreferences
+    ): Result<BillPaymentEntity> = runCatching {
+        val cleanName = name.trim()
+        val cleanAddress = address.trim()
+        require(cleanName.isNotBlank()) { "গ্রাহকের নাম লিখুন।" }
+        require(cleanAddress.isNotBlank()) { "ঠিকানা নির্বাচন করুন।" }
+        require(monthlyBill > 0L) { "সঠিক বিলের পরিমাণ লিখুন।" }
+
+        val result = database.withTransaction {
+            val old = customerDao.getCustomerById(customerId)
+                ?: error("গ্রাহক খুঁজে পাওয়া যায়নি।")
+
+            val monthKey = DateMoneyUtils.monthKey(collectedAtMillis)
+            val existingPayment = paymentDao.findByCodeAndMonth(old.customerCode, monthKey)
+            require(existingPayment == null) {
+                "সতর্কতা: ${old.customerCode} গ্রাহকের এই মাসে (${DateMoneyUtils.formatBanglaDate(existingPayment!!.collectedAtMillis)}) ইতিমধ্যে বিল যোগ করা হয়েছে!"
+            }
+
+            val nextDue = DateMoneyUtils.computeNextDueDateMillis(collectedAtMillis)
+            val now = System.currentTimeMillis()
+            val changes = mutableListOf<String>()
+
+            if (old.name != cleanName) changes.add("নাম: ${old.name} → $cleanName")
+            if (old.address != cleanAddress) changes.add("ঠিকানা: ${old.address} → $cleanAddress")
+            if (old.monthlyBill != monthlyBill) {
+                changes.add("বিল: ${DateMoneyUtils.formatTakaPlain(old.monthlyBill)} → ${DateMoneyUtils.formatTakaPlain(monthlyBill)}")
+            }
+            changes.add("বিল আদায়: ${DateMoneyUtils.formatTakaPlain(monthlyBill)} • পরবর্তী: ${DateMoneyUtils.formatBanglaDate(nextDue)}")
+
+            val updatedCustomer = old.copy(
+                name = cleanName,
+                address = cleanAddress,
+                monthlyBill = monthlyBill,
+                previousPaid = true,
+                lastCollectedDateMillis = collectedAtMillis,
+                nextDueDateMillis = nextDue,
+                updatedAtMillis = now
+            )
+            customerDao.updateCustomer(updatedCustomer)
+
+            val payment = BillPaymentEntity(
+                customerId = old.id,
+                customerCode = old.customerCode,
+                customerName = cleanName,
+                address = cleanAddress,
+                amount = monthlyBill,
+                collectedAtMillis = collectedAtMillis,
+                collectedDateKey = DateMoneyUtils.dateKey(collectedAtMillis),
+                billingMonthKey = monthKey,
+                nextDueDateMillis = nextDue,
+                isDepositedToOffice = depositedToOffice,
+                depositedAmount = if (depositedToOffice) monthlyBill else 0L,
+                depositedDateMillis = if (depositedToOffice) collectedAtMillis else null,
+                depositedDateKey = if (depositedToOffice) DateMoneyUtils.dateKey(collectedAtMillis) else null,
+                note = note.trim().ifEmpty { "মাসিক বিল কালেকশন" }
+            )
+            val payId = paymentDao.insertPayment(payment)
+
+            historyDao.insertHistory(
+                CustomerHistoryEntity(
+                    customerId = old.id,
+                    customerCode = old.customerCode,
+                    changedBy = prefs.operatorName,
+                    changedAtMillis = now,
+                    oldName = if (old.name != cleanName) old.name else null,
+                    newName = if (old.name != cleanName) cleanName else null,
+                    oldAddress = if (old.address != cleanAddress) old.address else null,
+                    newAddress = if (old.address != cleanAddress) cleanAddress else null,
+                    oldBill = if (old.monthlyBill != monthlyBill) old.monthlyBill else null,
+                    newBill = if (old.monthlyBill != monthlyBill) monthlyBill else null,
+                    oldNextDueDateMillis = old.nextDueDateMillis,
+                    newNextDueDateMillis = nextDue,
+                    summary = changes.joinToString(" • ")
+                )
+            )
+
+            payment.copy(id = payId) to updatedCustomer
+        }
+
+        BillReminderScheduler.scheduleForCustomer(context, result.second, prefs)
+        BillReminderScheduler.scheduleDailyOverdueCheck(context, prefs)
+        result.first
     }
 
     suspend fun updateCustomer(
@@ -285,6 +384,27 @@ class BillCollectRepository(
             )
         }
         paymentDao.updatePayment(updated)
+    }
+
+    suspend fun markAllPendingDeposited(
+        depositDateMillis: Long = System.currentTimeMillis()
+    ): Result<Int> = runCatching {
+        val dateKey = DateMoneyUtils.dateKey(depositDateMillis)
+        database.withTransaction {
+            val pending = paymentDao.getAllPaymentsOnce()
+                .filter { !it.isDepositedToOffice || it.depositedAmount < it.amount }
+            pending.forEach { pay ->
+                paymentDao.updatePayment(
+                    pay.copy(
+                        isDepositedToOffice = true,
+                        depositedAmount = pay.amount,
+                        depositedDateMillis = depositDateMillis,
+                        depositedDateKey = dateKey
+                    )
+                )
+            }
+            pending.size
+        }
     }
 
     suspend fun saveExpense(

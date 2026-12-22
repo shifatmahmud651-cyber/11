@@ -82,7 +82,6 @@ fun AccountsScreen(
     uiState: BillCollectUiState,
     selectedTab: Int,
     onSelectTab: (Int) -> Unit,
-    onUpdateDeposit: (paymentId: Long, deposited: Boolean, amount: Long, dateMillis: Long) -> Unit,
     onSaveExpense: (
         existingId: Long,
         title: String,
@@ -94,7 +93,6 @@ fun AccountsScreen(
     ) -> Unit,
     onDeleteExpense: (ExpenseEntity) -> Unit
 ) {
-    var depositDialogTarget by remember { mutableStateOf<BillPaymentEntity?>(null) }
     var showExpenseDialog by remember { mutableStateOf(false) }
     var editingExpense by remember { mutableStateOf<ExpenseEntity?>(null) }
     var deletingExpense by remember { mutableStateOf<ExpenseEntity?>(null) }
@@ -104,7 +102,7 @@ fun AccountsScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         floatingActionButton = {
-            if (selectedTab == 1) {
+            if (selectedTab == 0) {
                 FloatingActionButton(
                     onClick = {
                         editingExpense = null
@@ -131,12 +129,12 @@ fun AccountsScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
                 Text(
-                    text = "হিসাব ও লেনদেন",
+                    text = "হিসাব ও রিপোর্ট",
                     style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    val tabs = listOf("অফিস জমা", "খরচ", "দৈনিক হিসাব")
+                    val tabs = listOf("খরচ", "দৈনিক হিসাব", "রিপোর্ট")
                     tabs.forEachIndexed { idx, label ->
                         SegmentedButton(
                             selected = selectedTab == idx,
@@ -151,19 +149,7 @@ fun AccountsScreen(
             }
 
             when (selectedTab) {
-                0 -> OfficeDepositTab(
-                    uiState = uiState,
-                    onToggleDeposit = { pay, checked ->
-                        if (checked) {
-                            depositDialogTarget = pay
-                        } else {
-                            onUpdateDeposit(pay.id, false, 0L, System.currentTimeMillis())
-                        }
-                    },
-                    onEditDeposit = { pay -> depositDialogTarget = pay }
-                )
-
-                1 -> ExpenseTab(
+                0 -> ExpenseTab(
                     uiState = uiState,
                     categoryFilter = expenseCategoryFilter,
                     onCategoryFilterChange = { expenseCategoryFilter = it },
@@ -174,24 +160,15 @@ fun AccountsScreen(
                     onDeleteExpense = { exp -> deletingExpense = exp }
                 )
 
-                2 -> DailyLedgerTab(
+                1 -> DailyLedgerTab(
                     uiState = uiState,
                     selectedDateMillis = selectedDailyDateMillis,
                     onDateChange = { selectedDailyDateMillis = DateMoneyUtils.startOfDayMillis(it) }
                 )
+
+                2 -> ReportsScreen(uiState = uiState)
             }
         }
-    }
-
-    depositDialogTarget?.let { payment ->
-        OfficeDepositDialog(
-            payment = payment,
-            onConfirm = { amount, dateMillis ->
-                onUpdateDeposit(payment.id, true, amount, dateMillis)
-                depositDialogTarget = null
-            },
-            onDismiss = { depositDialogTarget = null }
-        )
     }
 
     if (showExpenseDialog) {
@@ -222,132 +199,6 @@ fun AccountsScreen(
             },
             onDismiss = { deletingExpense = null }
         )
-    }
-}
-
-@Composable
-private fun OfficeDepositTab(
-    uiState: BillCollectUiState,
-    onToggleDeposit: (BillPaymentEntity, Boolean) -> Unit,
-    onEditDeposit: (BillPaymentEntity) -> Unit
-) {
-    val m = uiState.metrics
-    LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        item {
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f))
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column {
-                        Text("মোট আদায়", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                        Text(DateMoneyUtils.formatBdt(m.totalCollected), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                    }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("অফিসে জমা", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                        Text(DateMoneyUtils.formatBdt(m.totalDepositedToOffice), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.primary)
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text("জমা বাকি", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
-                        Text(DateMoneyUtils.formatBdt(m.remainingToDeposit), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.tertiary)
-                    }
-                }
-            }
-        }
-
-        if (uiState.payments.isEmpty()) {
-            item {
-                EmptyStateView(
-                    icon = Icons.Outlined.AccountBalance,
-                    title = "এখনো কোনো বিল আদায় হয়নি",
-                    subtitle = "গ্রাহকদের কাছ থেকে বিল আদায় করলে এখানে অফিস জমার চেকমার্ক দিতে পারবেন।"
-                )
-            }
-        } else {
-            items(uiState.payments, key = { it.id }) { pay ->
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(
-                        1.dp,
-                        if (pay.isDepositedToOffice) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-                        else MaterialTheme.colorScheme.outlineVariant
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(
-                            checked = pay.isDepositedToOffice,
-                            onCheckedChange = { checked -> onToggleDeposit(pay, checked) },
-                            colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary),
-                            modifier = Modifier.testTag("deposit_check_${pay.id}")
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                StatusBadge(
-                                    text = pay.customerCode,
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = pay.customerName,
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "আদায়: ${DateMoneyUtils.formatBanglaDate(pay.collectedAtMillis)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            if (pay.isDepositedToOffice && pay.depositedDateMillis != null) {
-                                Text(
-                                    text = "অফিস জমা: ${DateMoneyUtils.formatBdt(pay.depositedAmount)} • ${DateMoneyUtils.formatBanglaDate(pay.depositedDateMillis)}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            } else {
-                                Text(
-                                    text = "অফিসে জমা দেওয়া হয়নি",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.tertiary
-                                )
-                            }
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = DateMoneyUtils.formatBdt(pay.amount),
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                            )
-                            TextButton(
-                                onClick = { onEditDeposit(pay) },
-                                contentPadding = PaddingValues(horizontal = 6.dp)
-                            ) {
-                                Text(
-                                    text = if (pay.isDepositedToOffice) "আপডেট" else "জমা দিন",
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 
