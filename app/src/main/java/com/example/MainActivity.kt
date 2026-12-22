@@ -97,7 +97,6 @@ import com.example.data.BillRecordEntity
 import com.example.data.DateUtils
 import com.example.data.ExpenseEntity
 import com.example.notifications.ReminderWorker
-import com.example.security.BiometricHelper
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.DeveloperFooter
 import com.example.ui.i18n.AppStrings
@@ -231,7 +230,6 @@ fun BillCollectApp(
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
-    val biometricAvailable = remember(context) { BiometricHelper.isBiometricAvailable(context) }
     var hasNotificationPermission by remember {
         mutableStateOf(ReminderWorker.hasNotificationPermission(context))
     }
@@ -285,19 +283,7 @@ fun BillCollectApp(
         }
 
         if (isLocked) {
-            val allowBio = prefs.biometricEnabled && biometricAvailable
             PinLockScreen(
-                showBiometricButton = allowBio,
-                onRequestBiometric = {
-                    BiometricHelper.showPrompt(
-                        activity = activity,
-                        title = s.fingerprintPromptTitle,
-                        subtitle = s.fingerprintPromptSubtitle,
-                        negativeButtonText = s.usePinInstead,
-                        onSuccess = vm::unlockAfterAuth,
-                        onError = { /* User falls back to PIN */ }
-                    )
-                },
                 onVerifyPin = vm::unlockWithPin
             )
             return@CompositionLocalProvider
@@ -948,7 +934,6 @@ fun BillCollectApp(
                                 prefs = prefs,
                                 auditLogs = auditLogs,
                                 expenseAuditLogs = expenseAuditLogs,
-                                biometricAvailable = biometricAvailable,
                                 hasNotificationPermission = hasNotificationPermission,
                                 activeReminderCount = activeReminders.size,
                                 dueReminderCount = dueCount,
@@ -997,7 +982,6 @@ fun BillCollectApp(
                             onSetPinEnabled = vm::setPinEnabled,
                             onSetAutoLockMinutes = vm::setAutoLockMinutes,
                             onSetLockOnBackground = vm::setLockOnBackground,
-                            onSetBiometricEnabled = vm::setBiometricEnabled,
                             onRemovePin = vm::removePin,
                             onLockNow = vm::lockAppNow,
                             onSetRemindersEnabled = vm::setRemindersEnabled,

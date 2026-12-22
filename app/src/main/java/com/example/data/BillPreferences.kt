@@ -23,7 +23,6 @@ data class BillPrefs(
     val pinEnabled: Boolean = false,
     val autoLockMinutes: Int = 60, // 10, 15, 30, 60, or custom minutes
     val lockOnBackground: Boolean = false,
-    val biometricEnabled: Boolean = false,
     val lastActiveMillis: Long = 0L,
     val isManuallyLocked: Boolean = false,
     val remindersEnabled: Boolean = true,
@@ -43,7 +42,6 @@ class BillPreferences(private val context: Context) {
         val PIN_ENABLED = booleanPreferencesKey("pin_enabled")
         val AUTO_LOCK_MINUTES = intPreferencesKey("auto_lock_minutes")
         val LOCK_ON_BACKGROUND = booleanPreferencesKey("lock_on_background")
-        val BIOMETRIC_ENABLED = booleanPreferencesKey("biometric_enabled")
         val LAST_ACTIVE_MILLIS = longPreferencesKey("last_active_millis")
         val IS_MANUALLY_LOCKED = booleanPreferencesKey("is_manually_locked")
         val REMINDERS_ENABLED = booleanPreferencesKey("reminders_enabled")
@@ -60,7 +58,6 @@ class BillPreferences(private val context: Context) {
             pinEnabled = prefs[Keys.PIN_ENABLED] ?: false,
             autoLockMinutes = (prefs[Keys.AUTO_LOCK_MINUTES] ?: 60).coerceAtLeast(1),
             lockOnBackground = prefs[Keys.LOCK_ON_BACKGROUND] ?: false,
-            biometricEnabled = prefs[Keys.BIOMETRIC_ENABLED] ?: false,
             lastActiveMillis = prefs[Keys.LAST_ACTIVE_MILLIS] ?: 0L,
             isManuallyLocked = prefs[Keys.IS_MANUALLY_LOCKED] ?: false,
             remindersEnabled = prefs[Keys.REMINDERS_ENABLED] ?: true,
@@ -96,7 +93,6 @@ class BillPreferences(private val context: Context) {
             it[Keys.PIN_SALT] = ""
             it[Keys.PIN_HASH] = ""
             it[Keys.PIN_ENABLED] = false
-            it[Keys.BIOMETRIC_ENABLED] = false
             it[Keys.IS_MANUALLY_LOCKED] = false
         }
     }
@@ -116,10 +112,6 @@ class BillPreferences(private val context: Context) {
 
     suspend fun setLockOnBackground(enabled: Boolean) {
         context.billCollectStore.edit { it[Keys.LOCK_ON_BACKGROUND] = enabled }
-    }
-
-    suspend fun setBiometricEnabled(enabled: Boolean) {
-        context.billCollectStore.edit { it[Keys.BIOMETRIC_ENABLED] = enabled }
     }
 
     suspend fun recordActiveNow() {

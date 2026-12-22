@@ -343,10 +343,6 @@ class BillViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { prefs.setLockOnBackground(enabled) }
     }
 
-    fun setBiometricEnabled(enabled: Boolean) {
-        viewModelScope.launch { prefs.setBiometricEnabled(enabled) }
-    }
-
     fun removePin() {
         viewModelScope.launch { prefs.removePin(); _isLocked.value = false }
     }

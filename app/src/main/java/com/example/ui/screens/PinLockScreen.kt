@@ -15,20 +15,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,20 +49,11 @@ import com.example.ui.theme.StatusPaid
 
 @Composable
 fun PinLockScreen(
-    showBiometricButton: Boolean,
-    onRequestBiometric: () -> Unit,
     onVerifyPin: (String) -> Boolean
 ) {
     val s = LocalAppStrings.current
     var enteredPin by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
-
-    // Automatically launch native fingerprint prompt when available & enabled
-    LaunchedEffect(showBiometricButton) {
-        if (showBiometricButton) {
-            onRequestBiometric()
-        }
-    }
 
     fun submitPin() {
         if (enteredPin.length < 4) {
@@ -230,25 +216,6 @@ fun PinLockScreen(
                             }
                         }
                     }
-                }
-            }
-
-            if (showBiometricButton) {
-                Spacer(Modifier.height(16.dp))
-                Button(
-                    onClick = onRequestBiometric,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = SkyAccent.copy(alpha = 0.2f),
-                        contentColor = Color.White
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("pin_biometric_btn")
-                ) {
-                    Icon(Icons.Rounded.Fingerprint, contentDescription = null, tint = SkyAccent, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.size(8.dp))
-                    Text(s.fingerprintPromptTitle, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

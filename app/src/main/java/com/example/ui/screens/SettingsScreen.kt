@@ -18,7 +18,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Backup
-import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
@@ -75,7 +74,6 @@ fun SettingsScreen(
     prefs: BillPrefs,
     auditLogs: List<AuditLogEntity>,
     expenseAuditLogs: List<ExpenseAuditLogEntity>,
-    biometricAvailable: Boolean,
     hasNotificationPermission: Boolean,
     activeReminderCount: Int,
     dueReminderCount: Int,
@@ -87,7 +85,6 @@ fun SettingsScreen(
     onSetPinEnabled: (Boolean) -> Unit,
     onSetAutoLockMinutes: (Int) -> Unit,
     onSetLockOnBackground: (Boolean) -> Unit,
-    onSetBiometricEnabled: (Boolean) -> Unit,
     onRemovePin: () -> Unit,
     onLockNow: () -> Unit,
     onSetRemindersEnabled: (Boolean) -> Unit,
@@ -355,34 +352,6 @@ fun SettingsScreen(
                             selected = !BillConstants.AUTO_LOCK_PRESET_MINUTES.contains(prefs.autoLockMinutes),
                             onClick = { showCustomTimeoutDialog = true },
                             label = { Text(s.customMinutesOption) }
-                        )
-                    }
-
-                    // Native Fingerprint / Biometric Lock Option
-                    HorizontalDivider()
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Icon(Icons.Rounded.Fingerprint, contentDescription = null, tint = RoyalBlue, modifier = Modifier.size(19.dp))
-                                Text(s.fingerprintEnableSwitch, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                            }
-                            if (!biometricAvailable) {
-                                Text(
-                                    text = s.fingerprintNotAvailable,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = StatusOverdue
-                                )
-                            }
-                        }
-                        Switch(
-                            checked = prefs.biometricEnabled && biometricAvailable,
-                            onCheckedChange = onSetBiometricEnabled,
-                            enabled = biometricAvailable,
-                            modifier = Modifier.testTag("biometric_enable_switch")
                         )
                     }
 
