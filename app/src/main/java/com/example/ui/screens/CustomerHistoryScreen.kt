@@ -2,9 +2,7 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,256 +12,203 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.PersonSearch
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.data.local.CustomerEntity
-import com.example.data.local.CustomerHistoryEntity
+import androidx.compose.ui.unit.sp
+import com.example.data.BillRecordEntity
+import com.example.data.CustomerHistorySummary
+import com.example.data.DateUtils
+import com.example.ui.components.BillRecordCard
 import com.example.ui.components.EmptyStateView
-import com.example.ui.components.StatusBadge
-import com.example.util.DateMoneyUtils
-import kotlinx.coroutines.flow.Flow
+import com.example.ui.i18n.LocalAppStrings
+import com.example.ui.theme.Navy900
+import com.example.ui.theme.PlusJakartaFontFamily
+import com.example.ui.theme.RoyalBlue
+import com.example.ui.theme.SkyAccent
+import com.example.ui.theme.StatusPaid
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CustomerHistoryScreen(
-    customer: CustomerEntity,
-    historyFlow: Flow<List<CustomerHistoryEntity>>,
-    onBack: () -> Unit
+    customers: List<CustomerHistorySummary>,
+    selectedCustomerId: String?,
+    onSelectCustomer: (String?) -> Unit,
+    onEditBill: (BillRecordEntity) -> Unit,
+    onDeleteBill: (BillRecordEntity) -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    BackHandler(onBack = onBack)
-    val history by historyFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val s = LocalAppStrings.current
+    val selected = remember(customers, selectedCustomerId) {
+        if (selectedCustomerId == null) null
+        else customers.firstOrNull { it.customerId.equals(selectedCustomerId, ignoreCase = true) }
+    }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = "বিল পরিবর্তনের ইতিহাস",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-                        )
-                        Text(
-                            text = "${customer.customerCode} • ${customer.name}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.testTag("history_back_button")) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "ফিরে যান"
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .background(MaterialTheme.colorScheme.background)
-        ) {
-            // Current Snapshot Card
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        StatusBadge(
-                            text = customer.customerCode,
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = customer.name,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                        )
-                        Text(
-                            text = customer.address,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            text = DateMoneyUtils.formatBdt(customer.monthlyBill),
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = "মোট রেকর্ড: ${history.size}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+    if (selected != null) {
+        BackHandler { onSelectCustomer(null) }
+        CustomerDetailView(
+            summary = selected,
+            onBack = { onSelectCustomer(null) },
+            onEditBill = onEditBill,
+            onDeleteBill = onDeleteBill,
+            modifier = modifier
+        )
+        return
+    }
+
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(customers, query) {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) customers
+        else customers.filter {
+            it.customerId.lowercase().contains(q) ||
+                it.customerName.lowercase().contains(q) ||
+                it.address.lowercase().contains(q)
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("customer_history_screen")
+    ) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text(s.searchCustomersHint) },
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = RoyalBlue) },
+            trailingIcon = if (query.isNotEmpty()) {
+                {
+                    IconButton(onClick = { query = "" }) {
+                        Icon(Icons.Rounded.Clear, contentDescription = "Clear search")
                     }
                 }
-            }
+            } else null,
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .testTag("customer_search_input")
+        )
 
-            if (history.isEmpty()) {
-                EmptyStateView(
-                    icon = Icons.Outlined.History,
-                    title = "কোনো পরিবর্তনের ইতিহাস নেই",
-                    subtitle = "এই গ্রাহকের তথ্য বা বিল পরিবর্তন করলে এখানে স্থায়ীভাবে সংরক্ষিত থাকবে।"
-                )
-            } else {
-                LazyColumn(
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(history, key = { it.id }) { entry ->
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        if (filtered.isEmpty()) {
+            EmptyStateView(
+                icon = Icons.Rounded.PersonSearch,
+                title = s.emptyTitle,
+                body = s.emptyBody,
+                modifier = Modifier.weight(1f)
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                items(filtered, key = { it.customerId }) { cust ->
+                    Surface(
+                        onClick = { onSelectCustomer(cust.customerId) },
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("customer_item_${cust.customerId}")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column(modifier = Modifier.padding(14.dp)) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(10.dp)
-                                                .clip(CircleShape)
-                                                .background(MaterialTheme.colorScheme.primary)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
+                                    Surface(color = Navy900, shape = RoundedCornerShape(6.dp)) {
                                         Text(
-                                            text = DateMoneyUtils.formatBanglaDateTime(entry.changedAtMillis),
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                            color = MaterialTheme.colorScheme.primary
+                                            text = cust.customerId,
+                                            color = Color.White,
+                                            fontFamily = PlusJakartaFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 11.sp,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                         )
                                     }
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Person,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(3.dp))
-                                        Text(
-                                            text = entry.changedBy,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                if (entry.oldBill != null && entry.newBill != null) {
-                                    HistoryDiffRow(
-                                        label = "মাসিক বিল",
-                                        oldValue = DateMoneyUtils.formatTakaPlain(entry.oldBill),
-                                        newValue = DateMoneyUtils.formatTakaPlain(entry.newBill)
-                                    )
-                                }
-                                if (entry.oldName != null && entry.newName != null) {
-                                    HistoryDiffRow(
-                                        label = "গ্রাহকের নাম",
-                                        oldValue = entry.oldName,
-                                        newValue = entry.newName
-                                    )
-                                }
-                                if (entry.oldAddress != null && entry.newAddress != null) {
-                                    HistoryDiffRow(
-                                        label = "ঠিকানা",
-                                        oldValue = entry.oldAddress,
-                                        newValue = entry.newAddress
-                                    )
-                                }
-                                if (entry.oldPreviousPaid != null && entry.newPreviousPaid != null) {
-                                    HistoryDiffRow(
-                                        label = "পূর্ববর্তী পেমেন্ট",
-                                        oldValue = if (entry.oldPreviousPaid) "হ্যাঁ" else "না",
-                                        newValue = if (entry.newPreviousPaid) "হ্যাঁ" else "না"
-                                    )
-                                }
-                                if (entry.oldNextDueDateMillis != null && entry.newNextDueDateMillis != null) {
-                                    HistoryDiffRow(
-                                        label = "পরবর্তী বিল তারিখ",
-                                        oldValue = DateMoneyUtils.formatBanglaDate(entry.oldNextDueDateMillis),
-                                        newValue = DateMoneyUtils.formatBanglaDate(entry.newNextDueDateMillis)
-                                    )
-                                }
-
-                                if (entry.oldBill == null && entry.oldName == null && entry.oldAddress == null && entry.oldNextDueDateMillis == null) {
                                     Text(
-                                        text = entry.summary,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        text = cust.customerName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
-                                } else {
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Schedule,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(
-                                            text = "স্থায়ী রেকর্ড (মুছে ফেলা যাবে না)",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
                                 }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Rounded.LocationOn, contentDescription = null, tint = RoyalBlue, modifier = Modifier.size(13.dp))
+                                    Text(
+                                        text = cust.address,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Text(
+                                    text = "${DateUtils.formatNumber(cust.totalBills, s.language)} ${s.billsUnit} • ${DateUtils.formatDate(cust.lastCollectionEpochDay, s.language)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = DateUtils.formatMoney(cust.totalAmountMinor, s.language),
+                                    fontFamily = PlusJakartaFontFamily,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 15.sp,
+                                    color = StatusPaid
+                                )
+                                Icon(
+                                    Icons.Rounded.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
                         }
                     }
-                    item { Spacer(modifier = Modifier.height(16.dp)) }
                 }
             }
         }
@@ -271,37 +216,145 @@ fun CustomerHistoryScreen(
 }
 
 @Composable
-private fun HistoryDiffRow(
-    label: String,
-    oldValue: String,
-    newValue: String
+private fun CustomerDetailView(
+    summary: CustomerHistorySummary,
+    onBack: () -> Unit,
+    onEditBill: (BillRecordEntity) -> Unit,
+    onDeleteBill: (BillRecordEntity) -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically
+    val s = LocalAppStrings.current
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(
-            text = "$label:",
-            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(110.dp)
-        )
-        Text(
-            text = oldValue,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error
-        )
-        Text(
-            text = "  →  ",
-            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            text = newValue,
-            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.primary
-        )
+        item {
+            Surface(
+                color = Navy900,
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Surface(color = SkyAccent.copy(alpha = 0.2f), shape = RoundedCornerShape(6.dp)) {
+                                Text(
+                                    text = summary.customerId,
+                                    color = SkyAccent,
+                                    fontFamily = PlusJakartaFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.5.sp,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = summary.customerName,
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = summary.address,
+                                color = Color.White.copy(alpha = 0.78f),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column {
+                            Text(s.totalBillsLabel, color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.labelSmall)
+                            Text(
+                                text = "${DateUtils.formatNumber(summary.totalBills, s.language)} ${s.billsUnit}",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(s.totalCollectedLabel, color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.labelSmall)
+                            Text(
+                                text = DateUtils.formatMoney(summary.totalAmountMinor, s.language, true),
+                                color = SkyAccent,
+                                fontFamily = PlusJakartaFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 18.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            val byMonth = remember(summary.bills) {
+                summary.bills.groupBy { it.yearMonth }
+                    .entries
+                    .sortedByDescending { it.key }
+                    .map { (ym, list) -> Triple(ym, list.sumOf { it.amountMinor }, list.size) }
+            }
+            if (byMonth.isNotEmpty()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = s.monthlyReportTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Navy900
+                        )
+                        byMonth.forEach { (ym, amt, cnt) ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${DateUtils.formatMonthLabel(ym, s.language)} (${DateUtils.formatNumber(cnt, s.language)} ${s.billsUnit})",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = DateUtils.formatMoney(amt, s.language, true),
+                                    fontFamily = PlusJakartaFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    color = StatusPaid
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        items(summary.bills, key = { it.id }) { bill ->
+            BillRecordCard(
+                bill = bill,
+                showDate = true,
+                onEdit = { onEditBill(bill) },
+                onDelete = { onDeleteBill(bill) }
+            )
+        }
     }
 }

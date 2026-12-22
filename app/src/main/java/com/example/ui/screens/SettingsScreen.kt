@@ -1,14 +1,9 @@
 package com.example.ui.screens
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,29 +12,32 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Backup
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.Restore
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -51,531 +49,740 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import com.example.data.local.AppConstants
-import com.example.notifications.BillReminderScheduler
-import com.example.ui.components.ConfirmDeleteDialog
-import com.example.ui.components.rememberTimePickerLauncher
-import com.example.ui.viewmodel.BillCollectUiState
-import com.example.util.DateMoneyUtils
+import androidx.compose.ui.unit.sp
+import com.example.data.AppLanguage
+import com.example.data.AuditLogEntity
+import com.example.data.BillConstants
+import com.example.data.BillPrefs
+import com.example.data.DateUtils
+import com.example.data.ExpenseAuditLogEntity
+import com.example.ui.components.TimeSelectorField
+import com.example.ui.i18n.LocalAppStrings
+import com.example.ui.theme.Navy900
+import com.example.ui.theme.RoyalBlue
+import com.example.ui.theme.StatusOverdue
+import com.example.ui.theme.StatusPaid
+import com.example.ui.theme.StatusPartial
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
-    uiState: BillCollectUiState,
-    onSetPin: (String, Boolean) -> Unit,
-    onToggleAppLock: (Boolean) -> Unit,
-    onSetAutoLockMinutes: (Int) -> Unit,
-    onSetOperatorName: (String) -> Unit,
-    onUpdateNotifications: (
-        notifyDayBefore: Boolean,
-        dayBeforeHour: Int,
-        dayBeforeMinute: Int,
-        notifyOnDueDay: Boolean,
-        onDueDayHour: Int,
-        onDueDayMinute: Int,
-        notifyOverdueDaily: Boolean,
-        overdueHour: Int,
-        overdueMinute: Int
-    ) -> Unit,
-    onExportBackup: (android.net.Uri) -> Unit,
-    onRestoreBackup: (android.net.Uri) -> Unit,
+    prefs: BillPrefs,
+    auditLogs: List<AuditLogEntity>,
+    expenseAuditLogs: List<ExpenseAuditLogEntity>,
+    biometricAvailable: Boolean,
+    hasNotificationPermission: Boolean,
+    activeReminderCount: Int,
+    dueReminderCount: Int,
     onRequestNotificationPermission: () -> Unit,
-    onMessage: (String) -> Unit
+    onSendTestNotification: () -> Unit,
+    onCheckDueRemindersNow: () -> Unit,
+    onLanguageChange: (AppLanguage) -> Unit,
+    onSetPin: (String) -> Unit,
+    onSetPinEnabled: (Boolean) -> Unit,
+    onSetAutoLockMinutes: (Int) -> Unit,
+    onSetLockOnBackground: (Boolean) -> Unit,
+    onSetBiometricEnabled: (Boolean) -> Unit,
+    onRemovePin: () -> Unit,
+    onLockNow: () -> Unit,
+    onSetRemindersEnabled: (Boolean) -> Unit,
+    onSetReminderTime: (hour24: Int, minute: Int) -> Unit,
+    onSaveBackup: () -> Unit,
+    onShareBackup: () -> Unit,
+    onRestoreBackup: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val prefs = uiState.preferences
-
+    val s = LocalAppStrings.current
     var showPinDialog by remember { mutableStateOf(false) }
-    var showOperatorDialog by remember { mutableStateOf(false) }
-    var pendingRestoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var showCustomTimeoutDialog by remember { mutableStateOf(false) }
 
-    val hasNotifPerm = remember(prefs) { BillReminderScheduler.hasNotificationPermission(context) }
-
-    val createBackupLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json")
-    ) { uri ->
-        if (uri != null) onExportBackup(uri)
-    }
-
-    val openBackupLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) pendingRestoreUri = uri
-    }
-
-    val pickDayBeforeTime = rememberTimePickerLauncher { h, m ->
-        onUpdateNotifications(
-            prefs.notifyDayBefore, h, m,
-            prefs.notifyOnDueDay, prefs.notifyOnDueDayHour, prefs.notifyOnDueDayMinute,
-            prefs.notifyOverdueDaily, prefs.notifyOverdueHour, prefs.notifyOverdueMinute
-        )
-    }
-    val pickDueDayTime = rememberTimePickerLauncher { h, m ->
-        onUpdateNotifications(
-            prefs.notifyDayBefore, prefs.notifyDayBeforeHour, prefs.notifyDayBeforeMinute,
-            prefs.notifyOnDueDay, h, m,
-            prefs.notifyOverdueDaily, prefs.notifyOverdueHour, prefs.notifyOverdueMinute
-        )
-    }
-    val pickOverdueTime = rememberTimePickerLauncher { h, m ->
-        onUpdateNotifications(
-            prefs.notifyDayBefore, prefs.notifyDayBeforeHour, prefs.notifyDayBeforeMinute,
-            prefs.notifyOnDueDay, prefs.notifyOnDueDayHour, prefs.notifyOnDueDayMinute,
-            prefs.notifyOverdueDaily, h, m
-        )
-    }
-
-    LazyColumn(
-        modifier = Modifier
+    Column(
+        modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .testTag("settings_screen"),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item {
-            Text(
-                text = "সেটিংস ও নিরাপত্তা",
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
-            )
+        // Language Card
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.Language, contentDescription = null, tint = RoyalBlue)
+                    Text(s.languageSection, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    SegmentedButton(
+                        selected = prefs.language == AppLanguage.BN,
+                        onClick = { onLanguageChange(AppLanguage.BN) },
+                        shape = SegmentedButtonDefaults.itemShape(0, 2)
+                    ) { Text("বাংলা", fontWeight = FontWeight.Bold) }
+                    SegmentedButton(
+                        selected = prefs.language == AppLanguage.EN,
+                        onClick = { onLanguageChange(AppLanguage.EN) },
+                        shape = SegmentedButtonDefaults.itemShape(1, 2)
+                    ) { Text("English", fontWeight = FontWeight.Bold) }
+                }
+            }
         }
 
-        // Security Section
-        item {
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        // Notification & Bill Reminder System Card
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("অ্যাপ সিকিউরিটি (PIN / Password)", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                    }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = RoyalBlue)
+                    Text(s.reminderSection, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                if (!hasNotificationPermission) {
+                    Surface(
+                        color = StatusPartial.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("অ্যাপ লক চালু রাখুন", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             Text(
-                                text = if (prefs.hasPinConfigured) "PIN/Password সেট করা আছে" else "প্রথমে PIN/Password সেট করুন",
+                                text = s.reminderPermissionNeeded,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                fontWeight = FontWeight.SemiBold,
+                                color = StatusPartial
+                            )
+                            Button(
+                                onClick = onRequestNotificationPermission,
+                                colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue, contentColor = Color.White),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("grant_notification_btn")
+                            ) {
+                                Text(s.reminderPermissionBtn, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                } else {
+                    Text(
+                        text = s.reminderPermissionGranted,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = StatusPaid,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(s.reminderEnableSwitch, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    Switch(
+                        checked = prefs.remindersEnabled,
+                        onCheckedChange = onSetRemindersEnabled,
+                        modifier = Modifier.testTag("reminders_enable_switch")
+                    )
+                }
+
+                TimeSelectorField(
+                    label = s.reminderTimeLabel,
+                    hour24 = prefs.reminderHour,
+                    minute = prefs.reminderMinute,
+                    onTimeSelected = onSetReminderTime
+                )
+
+                Surface(
+                    color = RoyalBlue.copy(alpha = 0.08f),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = s.reminderRuleHint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Navy900
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "${s.reminderActiveCountLabel}: ${DateUtils.formatNumber(activeReminderCount, s.language)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = RoyalBlue
+                            )
+                            Text(
+                                text = "${s.reminderDueCountLabel}: ${DateUtils.formatNumber(dueReminderCount, s.language)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (dueReminderCount > 0) StatusOverdue else StatusPaid
                             )
                         }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onSendTestNotification,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("send_test_notification_btn")
+                    ) {
+                        Text(s.sendTestNotificationBtn, fontWeight = FontWeight.Bold, maxLines = 1, fontSize = 12.sp)
+                    }
+                    Button(
+                        onClick = onCheckDueRemindersNow,
+                        colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue, contentColor = Color.White),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("check_due_reminders_btn")
+                    ) {
+                        Text(s.checkDueNowBtn, fontWeight = FontWeight.Bold, maxLines = 1, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+
+        // App Lock & Auto Lock Card (4–6 digit PIN + 10/15/30/60/Custom + Background Lock)
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.Lock, contentDescription = null, tint = Navy900)
+                    Text(s.pinSecuritySection, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
+                Text(
+                    text = s.pinAutoLockDesc,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                if (prefs.hasPin) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(s.enablePinSwitch, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                         Switch(
-                            checked = prefs.isAppLockEnabled,
-                            onCheckedChange = { enabled ->
-                                if (enabled && !prefs.hasPinConfigured) {
-                                    showPinDialog = true
-                                } else {
-                                    onToggleAppLock(enabled)
-                                }
-                            },
-                            modifier = Modifier.testTag("toggle_app_lock")
+                            checked = prefs.pinEnabled,
+                            onCheckedChange = onSetPinEnabled,
+                            modifier = Modifier.testTag("pin_enable_switch")
                         )
                     }
 
-                    OutlinedButton(
-                        onClick = { showPinDialog = true },
-                        modifier = Modifier.fillMaxWidth().testTag("change_pin_button"),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text(if (prefs.hasPinConfigured) "PIN / Password পরিবর্তন করুন" else "নতুন PIN / Password সেট করুন")
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                    Text("Auto Lock সময়", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        AppConstants.AUTO_LOCK_OPTIONS.forEach { (minutes, label) ->
-                            FilterChip(
-                                selected = prefs.autoLockMinutes == minutes,
-                                onClick = { onSetAutoLockMinutes(minutes) },
-                                label = { Text(label) },
-                                modifier = Modifier.testTag("autolock_chip_$minutes")
-                            )
-                        }
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.Person, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(20.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column {
-                                Text("অপারেটরের নাম (History)", style = MaterialTheme.typography.bodyMedium)
-                                Text(prefs.operatorName, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                            }
-                        }
-                        TextButton(onClick = { showOperatorDialog = true }) {
-                            Text("পরিবর্তন")
-                        }
-                    }
-                }
-            }
-        }
-
-        // Notification Settings Section
-        item {
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.NotificationsActive, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("নোটিফিকেশন সেটিংস", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                        Text(
+                            text = s.lockOnBgSwitch,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Switch(
+                            checked = prefs.lockOnBackground,
+                            onCheckedChange = onSetLockOnBackground,
+                            modifier = Modifier.testTag("lock_on_bg_switch")
+                        )
                     }
 
-                    if (!hasNotifPerm) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.tertiaryContainer,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    "রিমাইন্ডার পেতে Notification অনুমতি দিন",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                TextButton(onClick = onRequestNotificationPermission) {
-                                    Text("অনুমতি দিন")
-                                }
-                            }
-                        }
-                    }
-
-                    NotificationRow(
-                        title = "বিল আদায়ের এক দিন আগে",
-                        timeText = DateMoneyUtils.formatTime12Hour(prefs.notifyDayBeforeHour, prefs.notifyDayBeforeMinute),
-                        checked = prefs.notifyDayBefore,
-                        onCheckedChange = { checked ->
-                            onUpdateNotifications(
-                                checked, prefs.notifyDayBeforeHour, prefs.notifyDayBeforeMinute,
-                                prefs.notifyOnDueDay, prefs.notifyOnDueDayHour, prefs.notifyOnDueDayMinute,
-                                prefs.notifyOverdueDaily, prefs.notifyOverdueHour, prefs.notifyOverdueMinute
-                            )
-                        },
-                        onTimeClick = { pickDayBeforeTime(prefs.notifyDayBeforeHour, prefs.notifyDayBeforeMinute) }
-                    )
-
-                    NotificationRow(
-                        title = "বিল আদায়ের নির্ধারিত দিনে",
-                        timeText = DateMoneyUtils.formatTime12Hour(prefs.notifyOnDueDayHour, prefs.notifyOnDueDayMinute),
-                        checked = prefs.notifyOnDueDay,
-                        onCheckedChange = { checked ->
-                            onUpdateNotifications(
-                                prefs.notifyDayBefore, prefs.notifyDayBeforeHour, prefs.notifyDayBeforeMinute,
-                                checked, prefs.notifyOnDueDayHour, prefs.notifyOnDueDayMinute,
-                                prefs.notifyOverdueDaily, prefs.notifyOverdueHour, prefs.notifyOverdueMinute
-                            )
-                        },
-                        onTimeClick = { pickDueDayTime(prefs.notifyOnDueDayHour, prefs.notifyOnDueDayMinute) }
-                    )
-
-                    NotificationRow(
-                        title = "বিল বকেয়া থাকলে প্রতিদিন রিমাইন্ডার",
-                        timeText = DateMoneyUtils.formatTime12Hour(prefs.notifyOverdueHour, prefs.notifyOverdueMinute),
-                        checked = prefs.notifyOverdueDaily,
-                        onCheckedChange = { checked ->
-                            onUpdateNotifications(
-                                prefs.notifyDayBefore, prefs.notifyDayBeforeHour, prefs.notifyDayBeforeMinute,
-                                prefs.notifyOnDueDay, prefs.notifyOnDueDayHour, prefs.notifyOnDueDayMinute,
-                                checked, prefs.notifyOverdueHour, prefs.notifyOverdueMinute
-                            )
-                        },
-                        onTimeClick = { pickOverdueTime(prefs.notifyOverdueHour, prefs.notifyOverdueMinute) }
-                    )
-
-                    Button(
-                        onClick = {
-                            if (!BillReminderScheduler.hasNotificationPermission(context)) {
-                                onRequestNotificationPermission()
-                                onMessage("প্রথমে Notification অনুমতি দিন, তারপর আবার চেষ্টা করুন।")
-                            } else {
-                                val sent = BillReminderScheduler.showTestNotification(context)
-                                onMessage(if (sent) "টেস্ট নোটিফিকেশন পাঠানো হয়েছে!" else "নোটিফিকেশন পাঠানো যায়নি।")
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth().testTag("test_notification_button"),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(Icons.Rounded.Notifications, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("টেস্ট নোটিফিকেশন পাঠান")
-                    }
-                }
-            }
-        }
-
-        // Backup & Restore Section
-        item {
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Backup, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("ডাটা ব্যাকআপ ও রিস্টোর", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                    }
                     Text(
-                        text = "গ্রাহক (${uiState.customers.size}), পেমেন্ট (${uiState.payments.size}), খরচ (${uiState.expenses.size}) ও History (${uiState.history.size}) নিরাপদ JSON ফাইলে সংরক্ষণ ও পুনরুদ্ধার করুন।",
+                        text = "${s.autoLockTimeoutLabel}: ${DateUtils.formatNumber(prefs.autoLockMinutes, s.language)} ${s.minutesUnit}",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        BillConstants.AUTO_LOCK_PRESET_MINUTES.forEach { mins ->
+                            FilterChip(
+                                selected = prefs.autoLockMinutes == mins,
+                                onClick = { onSetAutoLockMinutes(mins) },
+                                label = { Text("${DateUtils.formatNumber(mins, s.language)} ${s.minutesUnit}") }
+                            )
+                        }
+                        FilterChip(
+                            selected = !BillConstants.AUTO_LOCK_PRESET_MINUTES.contains(prefs.autoLockMinutes),
+                            onClick = { showCustomTimeoutDialog = true },
+                            label = { Text(s.customMinutesOption) }
+                        )
+                    }
+
+                    // Native Fingerprint / Biometric Lock Option
+                    HorizontalDivider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Rounded.Fingerprint, contentDescription = null, tint = RoyalBlue, modifier = Modifier.size(19.dp))
+                                Text(s.fingerprintEnableSwitch, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            }
+                            if (!biometricAvailable) {
+                                Text(
+                                    text = s.fingerprintNotAvailable,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = StatusOverdue
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = prefs.biometricEnabled && biometricAvailable,
+                            onCheckedChange = onSetBiometricEnabled,
+                            enabled = biometricAvailable,
+                            modifier = Modifier.testTag("biometric_enable_switch")
+                        )
+                    }
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { showPinDialog = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue, contentColor = Color.White),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                        ) { Text(s.changePinBtn, fontWeight = FontWeight.Bold, maxLines = 1) }
+                        OutlinedButton(
+                            onClick = onLockNow,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("lock_now_btn")
+                        ) {
+                            Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(s.lockNowBtn, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
+                    }
+                    TextButton(
+                        onClick = onRemovePin,
+                        colors = ButtonDefaults.textButtonColors(contentColor = StatusOverdue)
+                    ) { Text(s.removePinBtn, fontWeight = FontWeight.Bold) }
+                } else {
+                    Button(
+                        onClick = { showPinDialog = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = Navy900, contentColor = Color.White),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("set_pin_btn")
+                    ) {
+                        Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(s.setPinBtn, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        // Database Backup & Restore Card
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.Backup, contentDescription = null, tint = StatusPaid)
+                    Text(s.backupSection, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
+                Text(
+                    text = "${s.lastBackupLabel}: ${
+                        if (prefs.lastBackupMillis > 0L) DateUtils.formatTimestamp(prefs.lastBackupMillis, s.language)
+                        else s.neverLabel
+                    }",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = onSaveBackup,
+                        colors = ButtonDefaults.buttonColors(containerColor = StatusPaid, contentColor = Color.White),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("save_backup_btn")
+                    ) {
+                        Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(s.saveBackupBtn, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = onShareBackup,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                    ) {
+                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(s.shareBackupBtn, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                }
+                OutlinedButton(
+                    onClick = onRestoreBackup,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("restore_backup_btn")
+                ) {
+                    Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(s.restoreBackupBtn, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        // Bill Edit & Delete Audit History Viewer
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.History, contentDescription = null, tint = RoyalBlue)
+                        Text(s.auditHistoryTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+                    Surface(color = RoyalBlue.copy(alpha = 0.12f), shape = RoundedCornerShape(8.dp)) {
+                        Text(
+                            text = DateUtils.formatNumber(auditLogs.size, s.language),
+                            color = RoyalBlue,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+
+                if (auditLogs.isEmpty()) {
+                    Text(
+                        text = s.auditEmpty,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                val fileName = "BillCollect_Backup_${DateMoneyUtils.dateKey()}.json"
-                                createBackupLauncher.launch(fileName)
-                            },
-                            modifier = Modifier.weight(1f).testTag("export_backup_button"),
-                            shape = RoundedCornerShape(12.dp)
+                } else {
+                    auditLogs.take(50).forEachIndexed { idx, log ->
+                        if (idx > 0) HorizontalDivider()
+                        val isDelete = log.actionType == "DELETE"
+                        val badgeColor = if (isDelete) StatusOverdue else StatusPartial
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Icon(Icons.Outlined.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Backup")
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                openBackupLauncher.launch(arrayOf("application/json", "*/*"))
-                            },
-                            modifier = Modifier.weight(1f).testTag("restore_backup_button"),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Outlined.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Restore")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(color = badgeColor.copy(alpha = 0.14f), shape = RoundedCornerShape(6.dp)) {
+                                    Text(
+                                        text = if (isDelete) s.auditDeleteLabel else s.auditEditLabel,
+                                        color = badgeColor,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                                Text(
+                                    text = DateUtils.formatTimestamp(log.changedAtMillis, s.language),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                text = "${s.auditOldLabel}: ${log.oldCustomerId} • ${log.oldCustomerName} • ${DateUtils.formatMoney(log.oldAmountMinor, s.language, true)} • ${s.prevPaidShort}: ${if (log.oldPreviousPaymentPaid) s.yesLabel else s.noLabel}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            if (!isDelete && log.newCustomerId != null) {
+                                Text(
+                                    text = "${s.auditNewLabel}: ${log.newCustomerId} • ${log.newCustomerName.orEmpty()} • ${DateUtils.formatMoney(log.newAmountMinor ?: 0L, s.language, true)} • ${s.prevPaidShort}: ${if (log.newPreviousPaymentPaid == true) s.yesLabel else s.noLabel}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = StatusPaid,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Developer Info Card
-        item {
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
+        // Expense Edit & Delete Audit History Viewer
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.Code, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Text(
-                        text = AppConstants.DEVELOPER_CREDIT_LINE_1,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Phone, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.History, contentDescription = null, tint = StatusOverdue)
+                        Text(s.expenseAuditTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+                    Surface(color = StatusOverdue.copy(alpha = 0.12f), shape = RoundedCornerShape(8.dp)) {
                         Text(
-                            text = AppConstants.DEVELOPER_CREDIT_LINE_2,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            text = DateUtils.formatNumber(expenseAuditLogs.size, s.language),
+                            color = StatusOverdue,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                         )
                     }
                 }
+
+                if (expenseAuditLogs.isEmpty()) {
+                    Text(
+                        text = s.auditEmpty,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    expenseAuditLogs.take(50).forEachIndexed { idx, log ->
+                        if (idx > 0) HorizontalDivider()
+                        val isDelete = log.actionType == "DELETE"
+                        val badgeColor = if (isDelete) StatusOverdue else StatusPartial
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(color = badgeColor.copy(alpha = 0.14f), shape = RoundedCornerShape(6.dp)) {
+                                    Text(
+                                        text = if (isDelete) s.auditDeleteLabel else s.auditEditLabel,
+                                        color = badgeColor,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                                Text(
+                                    text = DateUtils.formatTimestamp(log.changedAtMillis, s.language),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                text = "${s.auditOldLabel}: ${log.oldCategory} • ${log.oldDescription.ifBlank { "-" }} • ${DateUtils.formatMoney(log.oldAmountMinor, s.language, true)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            if (!isDelete && log.newCategory != null) {
+                                Text(
+                                    text = "${s.auditNewLabel}: ${log.newCategory} • ${log.newDescription.orEmpty().ifBlank { "-" }} • ${DateUtils.formatMoney(log.newAmountMinor ?: 0L, s.language, true)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = StatusPaid,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
-        item { Spacer(modifier = Modifier.height(16.dp)) }
+        Spacer(Modifier.height(6.dp))
     }
 
     if (showPinDialog) {
         SetPinDialog(
-            onSave = { secret, isPassword ->
-                onSetPin(secret, isPassword)
+            onDismiss = { showPinDialog = false },
+            onPinConfirmed = { pin ->
                 showPinDialog = false
-            },
-            onDismiss = { showPinDialog = false }
-        )
-    }
-
-    if (showOperatorDialog) {
-        var opName by remember { mutableStateOf(prefs.operatorName) }
-        AlertDialog(
-            onDismissRequest = { showOperatorDialog = false },
-            title = { Text("অপারেটরের নাম") },
-            text = {
-                OutlinedTextField(
-                    value = opName,
-                    onValueChange = { opName = it },
-                    label = { Text("কে পরিবর্তন করছে") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                Button(onClick = {
-                    onSetOperatorName(opName)
-                    showOperatorDialog = false
-                }) { Text("সংরক্ষণ") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showOperatorDialog = false }) { Text("বাতিল") }
+                onSetPin(pin)
             }
         )
     }
 
-    pendingRestoreUri?.let { uri ->
-        ConfirmDeleteDialog(
-            title = "ব্যাকআপ রিস্টোর করবেন?",
-            message = "রিস্টোর করলে বর্তমান ডাটাবেজ ব্যাকআপ ফাইলের তথ্য দিয়ে প্রতিস্থাপিত হবে। নিশ্চিত করতে চান?",
-            confirmText = "রিস্টোর করুন",
-            onConfirm = {
-                onRestoreBackup(uri)
-                pendingRestoreUri = null
-            },
-            onDismiss = { pendingRestoreUri = null }
-        )
-    }
-}
-
-@Composable
-private fun NotificationRow(
-    title: String,
-    timeText: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    onTimeClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
-            TextButton(
-                onClick = onTimeClick,
-                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)
-            ) {
-                Icon(Icons.Outlined.Schedule, contentDescription = null, modifier = Modifier.size(15.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("সময়: $timeText", style = MaterialTheme.typography.labelMedium)
+    if (showCustomTimeoutDialog) {
+        CustomTimeoutDialog(
+            currentMinutes = prefs.autoLockMinutes,
+            onDismiss = { showCustomTimeoutDialog = false },
+            onConfirmed = { mins ->
+                showCustomTimeoutDialog = false
+                onSetAutoLockMinutes(mins)
             }
-        }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        )
     }
 }
 
 @Composable
 private fun SetPinDialog(
-    onSave: (String, Boolean) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onPinConfirmed: (String) -> Unit
 ) {
-    var isPasswordMode by remember { mutableStateOf(false) }
-    var secret by remember { mutableStateOf("") }
-    var confirmSecret by remember { mutableStateOf("") }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
+    val s = LocalAppStrings.current
+    var newPin by remember { mutableStateOf("") }
+    var confirmPin by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("PIN / Password সেট করুন") },
+        title = { Text(s.setPinBtn, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = !isPasswordMode,
-                        onClick = { isPasswordMode = false; secret = ""; confirmSecret = ""; errorMsg = null },
-                        label = { Text("PIN (4-6 সংখ্যা)") }
-                    )
-                    FilterChip(
-                        selected = isPasswordMode,
-                        onClick = { isPasswordMode = true; secret = ""; confirmSecret = ""; errorMsg = null },
-                        label = { Text("Password") }
-                    )
-                }
                 OutlinedTextField(
-                    value = secret,
-                    onValueChange = {
-                        secret = if (isPasswordMode) it else it.filter { ch -> ch.isDigit() }.take(6)
-                        errorMsg = null
-                    },
-                    label = { Text(if (isPasswordMode) "নতুন Password" else "নতুন PIN") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = if (isPasswordMode) KeyboardType.Password else KeyboardType.NumberPassword
-                    ),
+                    value = newPin,
+                    onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) { newPin = it; error = null } },
+                    label = { Text(s.newPinLabel) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("new_pin_input")
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
-                    value = confirmSecret,
-                    onValueChange = {
-                        confirmSecret = if (isPasswordMode) it else it.filter { ch -> ch.isDigit() }.take(6)
-                        errorMsg = null
-                    },
-                    label = { Text(if (isPasswordMode) "Password পুনরায় লিখুন" else "PIN পুনরায় লিখুন") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = if (isPasswordMode) KeyboardType.Password else KeyboardType.NumberPassword
-                    ),
+                    value = confirmPin,
+                    onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) { confirmPin = it; error = null } },
+                    label = { Text(s.confirmPinLabel) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("confirm_pin_input")
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier.fillMaxWidth()
                 )
-                errorMsg?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                if (error != null) {
+                    Text(error.orEmpty(), color = StatusOverdue, style = MaterialTheme.typography.bodySmall)
                 }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    if (secret.length < 4) {
-                        errorMsg = "কমপক্ষে ৪ অক্ষর বা সংখ্যা দিন।"
-                        return@Button
+                    when {
+                        newPin.length !in 4..6 -> error = s.pinDigitsError
+                        newPin != confirmPin -> error = s.pinMismatchError
+                        else -> onPinConfirmed(newPin)
                     }
-                    if (secret != confirmSecret) {
-                        errorMsg = "দুটি ইনপুট এক হয়নি।"
-                        return@Button
-                    }
-                    onSave(secret, isPasswordMode)
                 },
-                modifier = Modifier.testTag("save_pin_dialog_button")
-            ) { Text("সেট করুন") }
+                colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue, contentColor = Color.White)
+            ) { Text(s.save, fontWeight = FontWeight.Bold) }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("বাতিল") }
-        }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(s.cancel) } }
+    )
+}
+
+@Composable
+private fun CustomTimeoutDialog(
+    currentMinutes: Int,
+    onDismiss: () -> Unit,
+    onConfirmed: (Int) -> Unit
+) {
+    val s = LocalAppStrings.current
+    var text by remember { mutableStateOf(currentMinutes.toString()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(s.autoLockTimeoutLabel, fontWeight = FontWeight.Bold) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { if (it.all(Char::isDigit) && it.length <= 4) text = it },
+                label = { Text(s.customMinutesLabel) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val mins = text.toIntOrNull()?.coerceIn(1, 1440) ?: 10
+                    onConfirmed(mins)
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue, contentColor = Color.White)
+            ) { Text(s.save, fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(s.cancel) } }
     )
 }
